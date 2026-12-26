@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Habitudes">
+<link rel="apple-touch-icon" href="icon.png">
+<title>Habitudes</title>
+<style>
+:root{--bg:#eef2f0;--card:#fff;--ink:#14231c;--mute:#5a6b62;--go:#1f6b4a;--line:#c9d5ce}
+@media(prefers-color-scheme:dark){:root{--bg:#101813;--card:#1a261f;--ink:#e8f0eb;--mute:#9db0a5;--go:#2f8a62;--line:#33453b;color-scheme:dark}}
+body{font-family:system-ui;background:var(--bg);color:var(--ink);max-width:480px;margin:auto;padding:16px}
+.card{background:var(--card);border-radius:14px;padding:14px;margin:12px 0}
+input,select,button{font:inherit;font-size:16px;padding:10px;margin:4px 0;width:100%;box-sizing:border-box;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+button{background:var(--go);color:#fff;border:0}
+.del{background:none;color:var(--mute);width:auto;padding:4px 0;font-size:13px}
+small{color:var(--mute)}
+.streak{font-size:28px;font-weight:700;margin:6px 0}
+</style></head><body>
+<h1>Mes habitudes</h1>
+<div id="list"></div>
+<div class="card">
+<input id="name" placeholder="Nouvelle habitude">
+<select id="type" onchange="$('target').hidden=this.value!='count'">
+<option value="daily">Tous les jours</option>
+<option value="count">Plusieurs fois par semaine</option>
+<option value="once">Une fois par semaine</option>
+</select>
+<input id="target" type="number" min="2" max="7" value="3" aria-label="Nombre de fois par semaine" hidden>
+<button onclick="add()">Ajouter</button>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+let habits=[];
+try{habits=JSON.parse(localStorage.getItem('h'))||[]}catch(e){}
+const save=()=>localStorage.setItem('h',JSON.stringify(habits));
+const esc=s=>s.replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+const day=d=>d.toLocaleDateString('sv');
+function monday(){const d=new Date();d.setDate(d.getDate()-(d.getDay()+6)%7);return d}
+function weekCount(h,m){let n=0;for(let i=0;i<7;i++){const d=new Date(m);d.setDate(d.getDate()+i);if(h.logs[day(d)])n++}return n}
+function streak(h){
+  let n=0;
+  if(h.type=='daily'){
+    const d=new Date();
+    if(!h.logs[day(d)])d.setDate(d.getDate()-1);
+    while(h.logs[day(d)]){n++;d.setDate(d.getDate()-1)}
+    return n;
+  }
+  const m=monday();
+  if(weekCount(h,m)<h.target)m.setDate(m.getDate()-7);
+  while(weekCount(h,m)>=h.target){n++;m.setDate(m.getDate()-7)}
+  return n;
+}
+function coach(h){
+  const l=Object.keys(h.logs).sort().map(k=>h.logs[k].diff);
+  if(l.length>=3&&l.slice(-3).every(x=>x=='dur'))return 'Trois fois dur de suite, essaie de réduire un peu.';
+  if(l.length>=5&&l.slice(-5).every(x=>x=='facile'))return 'Cinq fois facile, tu peux en faire un peu plus.';
+  return '';
+}
+function add(){
+  const n=$('name').value.trim();if(!n)return;
+  const t=$('type').value;
+  const target=t=='count'?(Math.min(7,Math.max(1,+$('target').value))||3):1;
+  habits.push({id:Date.now(),name:n,type:t,target,logs:{}});
+  $('name').value='';save();render();
+}
+function check(id){
+  const h=habits.find(x=>x.id==id);
+  h.logs[day(new Date())]={diff:$('d'+id).value,note:$('n'+id).value};
+  save();render();
+}
+function del(id){
+  if(!confirm('Supprimer cette habitude et son historique ?'))return;
+  habits=habits.filter(x=>x.id!=id);save();render();
+}
+function render(){
+  $('list').innerHTML=habits.map(h=>{
+    const done=h.logs[day(new Date())],daily=h.type=='daily',c=coach(h);
+    const info=daily?'Tous les jours':weekCount(h,monday())+' sur '+h.target+' cette semaine';
+    return `<div class="card"><b>${esc(h.name)}</b><br><small>${info}</small>
+    <div class="streak">${streak(h)} <small>${daily?'jour(s)':'semaine(s)'} de suite</small></div>`
+    +(done?`<p>Fait aujourd'hui, c'était ${done.diff}</p>`
+    :`<select id="d${h.id}"><option>facile</option><option>moyen</option><option>dur</option></select>
+    <input id="n${h.id}" placeholder="Note (optionnel)">
+    <button onclick="check(${h.id})">Fait</button>`)
+    +(c?`<p>${c}</p>`:'')+`<button class="del" onclick="del(${h.id})">Supprimer</button></div>`;
+  }).join('');
+}
+render();
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)render()});
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+</script></body></html>
