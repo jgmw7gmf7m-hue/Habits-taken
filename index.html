@@ -12,37 +12,66 @@ body{font-family:system-ui;background:var(--bg);color:var(--ink);max-width:480px
 .card{background:var(--card);border-radius:14px;padding:14px;margin:12px 0}
 input,select,button{font:inherit;font-size:16px;padding:10px;margin:4px 0;width:100%;box-sizing:border-box;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
 button{background:var(--go);color:#fff;border:0}
-.del{background:none;color:var(--mute);width:auto;padding:4px 0;font-size:13px}
-small{color:var(--mute)}
+.link{background:none;color:var(--mute);width:auto;padding:6px 14px 6px 0;font-size:14px}
+#days label{display:inline-block;margin:6px 10px 6px 0}
+#days input{width:auto}
+small,summary{color:var(--mute)}
 .streak{font-size:28px;font-weight:700;margin:6px 0}
 </style></head><body>
 <h1>Mes habitudes</h1>
 <div id="list"></div>
-<div class="card">
+<div class="card" id="form">
 <input id="name" placeholder="Nouvelle habitude">
-<select id="type" onchange="$('target').hidden=this.value!='count'">
+<select id="type" onchange="fields()">
 <option value="daily">Tous les jours</option>
+<option value="days">Jours fixes</option>
 <option value="count">Plusieurs fois par semaine</option>
 <option value="once">Une fois par semaine</option>
 </select>
-<input id="target" type="number" min="2" max="7" value="3" aria-label="Nombre de fois par semaine" hidden>
-<button onclick="add()">Ajouter</button>
+<div id="days"></div>
+<input id="target" type="number" min="2" max="7" value="3" aria-label="Nombre de fois par semaine">
+<button id="ok" onclick="submit()">Ajouter</button>
+<button class="link" id="cancel" onclick="reset()">Annuler la modification</button>
 </div>
 <script>
 const $=id=>document.getElementById(id);
-let habits=[];
+const N=['dim','lun','mar','mer','jeu','ven','sam'];
+let habits=[],editing=null;
 try{habits=JSON.parse(localStorage.getItem('h'))||[]}catch(e){}
 const save=()=>localStorage.setItem('h',JSON.stringify(habits));
-const esc=s=>s.replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+const esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
 const day=d=>d.toLocaleDateString('sv');
+const find=id=>habits.find(x=>x.id==id);
+$('days').innerHTML=[1,2,3,4,5,6,0].map(i=>`<label><input type="checkbox" value="${i}"> ${N[i]}</label>`).join('');
+const boxes=()=>[...$('days').querySelectorAll('input')];
+function fields(){$('days').hidden=$('type').value!='days';$('target').hidden=$('type').value!='count'}
+function reset(){editing=null;$('name').value='';$('type').value='daily';boxes().forEach(b=>b.checked=false);$('ok').textContent='Ajouter';$('cancel').hidden=true;fields()}
+function submit(){
+  const name=$('name').value.trim(),type=$('type').value;
+  const days=boxes().filter(b=>b.checked).map(b=>+b.value);
+  if(!name)return alert('Donne un nom à ton habitude.');
+  if(type=='days'&&!days.length)return alert('Coche au moins un jour.');
+  const target=type=='count'?Math.min(7,Math.max(1,+$('target').value||3)):1;
+  if(editing)Object.assign(find(editing),{name,type,target,days});
+  else habits.push({id:Date.now(),name,type,target,days,logs:{}});
+  save();reset();render();
+}
+function edit(id){
+  const h=find(id);editing=id;
+  $('name').value=h.name;$('type').value=h.type;$('target').value=h.type=='count'?h.target:3;
+  boxes().forEach(b=>b.checked=(h.days||[]).includes(+b.value));
+  $('ok').textContent='Enregistrer';$('cancel').hidden=false;fields();$('form').scrollIntoView();
+}
 function monday(){const d=new Date();d.setDate(d.getDate()-(d.getDay()+6)%7);return d}
 function weekCount(h,m){let n=0;for(let i=0;i<7;i++){const d=new Date(m);d.setDate(d.getDate()+i);if(h.logs[day(d)])n++}return n}
 function streak(h){
   let n=0;
-  if(h.type=='daily'){
-    const d=new Date();
-    if(!h.logs[day(d)])d.setDate(d.getDate()-1);
-    while(h.logs[day(d)]){n++;d.setDate(d.getDate()-1)}
+  if(h.type=='daily'||h.type=='days'){
+    const d=new Date(),now=day(d);
+    for(let i=0;i<3660;i++,d.setDate(d.getDate()-1)){
+      if(h.type=='days'&&!h.days.includes(d.getDay()))continue;
+      if(h.logs[day(d)])n++;else if(day(d)!=now)break;
+    }
     return n;
   }
   const m=monday();
@@ -56,36 +85,37 @@ function coach(h){
   if(l.length>=5&&l.slice(-5).every(x=>x=='facile'))return 'Cinq fois facile, tu peux en faire un peu plus.';
   return '';
 }
-function add(){
-  const n=$('name').value.trim();if(!n)return;
-  const t=$('type').value;
-  const target=t=='count'?(Math.min(7,Math.max(1,+$('target').value))||3):1;
-  habits.push({id:Date.now(),name:n,type:t,target,logs:{}});
-  $('name').value='';save();render();
-}
-function check(id){
-  const h=habits.find(x=>x.id==id);
-  h.logs[day(new Date())]={diff:$('d'+id).value,note:$('n'+id).value};
-  save();render();
-}
+function check(id){find(id).logs[day(new Date())]={diff:$('d'+id).value,note:$('n'+id).value};save();render()}
+function undo(id){delete find(id).logs[day(new Date())];save();render()}
 function del(id){
   if(!confirm('Supprimer cette habitude et son historique ?'))return;
-  habits=habits.filter(x=>x.id!=id);save();render();
+  habits=habits.filter(x=>x.id!=id);if(editing==id)reset();save();render();
+}
+function info(h){
+  if(h.type=='daily')return 'Tous les jours';
+  if(h.type=='days')return [1,2,3,4,5,6,0].filter(i=>h.days.includes(i)).map(i=>N[i]).join(', ')+(h.days.includes(new Date().getDay())?' (prévu aujourd\'hui)':' (repos aujourd\'hui)');
+  return weekCount(h,monday())+' sur '+h.target+' cette semaine';
+}
+function history(h){
+  const k=Object.keys(h.logs).sort().reverse();
+  if(!k.length)return '';
+  return '<details><summary>Historique et notes</summary>'+k.map(d=>`<p>${d.split('-').reverse().join('/')}, ${esc(h.logs[d].diff)}<br><small>${esc(h.logs[d].note||'')}</small></p>`).join('')+'</details>';
 }
 function render(){
   $('list').innerHTML=habits.map(h=>{
-    const done=h.logs[day(new Date())],daily=h.type=='daily',c=coach(h);
-    const info=daily?'Tous les jours':weekCount(h,monday())+' sur '+h.target+' cette semaine';
-    return `<div class="card"><b>${esc(h.name)}</b><br><small>${info}</small>
-    <div class="streak">${streak(h)} <small>${daily?'jour(s)':'semaine(s)'} de suite</small></div>`
-    +(done?`<p>Fait aujourd'hui, c'était ${done.diff}</p>`
+    const done=h.logs[day(new Date())],c=coach(h);
+    const unit=h.type=='daily'?'jour(s)':h.type=='days'?'séance(s)':'semaine(s)';
+    return `<div class="card"><b>${esc(h.name)}</b><br><small>${info(h)}</small>
+    <div class="streak">${streak(h)} <small>${unit} de suite</small></div>`
+    +(done?`<p>Fait aujourd'hui, c'était ${esc(done.diff)}</p><button class="link" onclick="undo(${h.id})">Annuler</button>`
     :`<select id="d${h.id}"><option>facile</option><option>moyen</option><option>dur</option></select>
     <input id="n${h.id}" placeholder="Note (optionnel)">
     <button onclick="check(${h.id})">Fait</button>`)
-    +(c?`<p>${c}</p>`:'')+`<button class="del" onclick="del(${h.id})">Supprimer</button></div>`;
+    +(c?`<p>${c}</p>`:'')+history(h)
+    +`<button class="link" onclick="edit(${h.id})">Modifier</button><button class="link" onclick="del(${h.id})">Supprimer</button></div>`;
   }).join('');
 }
-render();
+reset();render();
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)render()});
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 </script></body></html>
